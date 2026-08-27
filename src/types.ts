@@ -82,6 +82,8 @@ export interface PipelineConfig {
   meta: number;
   /** Se true, executa Fase 2 (enriquecimento PDP de cada anúncio). */
   detalhado: boolean;
+  /** URL do proxy SOCKS5 rotativo com autenticação. Ex: socks5h://user:pass@host:port. Omitir = modo direto (sem proxy). Senha é mascarada nos logs. */
+  proxyUrl?: string;
   delayMinMs: number;
   delayMaxMs: number;
   caminhoExportacao: string;

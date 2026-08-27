@@ -1,6 +1,7 @@
 import * as p from "@clack/prompts";
 import pc from "picocolors";
 import { executarScrapingCompleto } from "./pipeline.js";
+import { parseProxyUrl } from "./client.js";
 import type { PipelineConfig, PipelineProgressEvent } from "./types.js";
 
 const DELAY_PROFILES: Record<string, [number, number]> = {
@@ -78,6 +79,44 @@ export async function runCli(): Promise<void> {
     process.exit(0);
   }
 
+  // Proxy SOCKS5 opcional (rotativo). Modo direto se recusado/omitido.
+  const usarProxy = await p.confirm({
+    message: "Deseja utilizar Proxy SOCKS5 (Rotativo)?",
+    initialValue: false,
+  });
+  if (p.isCancel(usarProxy)) {
+    p.outro("Cancelado");
+    process.exit(0);
+  }
+
+  let proxyUrl: string | undefined;
+  let proxyMasked: string | undefined;
+  if (usarProxy) {
+    let valido = false;
+    while (!valido) {
+      const proxyStr = (await p.text({
+        message: "URL do Proxy SOCKS5:",
+        placeholder: "socks5h://user:pass@host:port",
+      })) as string | symbol;
+      if (p.isCancel(proxyStr)) {
+        p.outro("Cancelado");
+        process.exit(0);
+      }
+      try {
+        const parsed = parseProxyUrl(proxyStr as string);
+        if (!parsed) {
+          p.log.error("Proxy inválido: entrada vazia. Tente novamente.");
+          continue;
+        }
+        proxyUrl = parsed.url;
+        proxyMasked = parsed.masked;
+        valido = true;
+      } catch (err) {
+        p.log.error(`Proxy inválido: ${(err as Error).message}`);
+      }
+    }
+  }
+
   const config: PipelineConfig = {
     urlInicial: url as string,
     meta: limite,
@@ -85,6 +124,7 @@ export async function runCli(): Promise<void> {
     delayMinMs,
     delayMaxMs,
     caminhoExportacao,
+    proxyUrl,
   };
 
   const spinner = p.spinner();
@@ -99,7 +139,10 @@ export async function runCli(): Promise<void> {
         spinner.message(pc.cyan("◆ Fase 2: enriquecendo detalhes..."));
       }
       faseAnterior = e.fase;
-      spinner.message(e.mensagem);
+      const badge = proxyMasked
+        ? `⏳ [Proxy Ativo: ${proxyMasked}] ${e.mensagem}`
+        : e.mensagem;
+      spinner.message(badge);
     },
   });
 

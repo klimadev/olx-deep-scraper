@@ -7,15 +7,16 @@ const DEFAULT_LIMIT = 50;
 const DEFAULT_OUTPUT = "data/anuncios_olx.json";
 const BALANCED: [number, number] = [1500, 3000];
 
-const KNOWN_FLAGS = ["--url", "--limit", "--deep", "--output"];
+const KNOWN_FLAGS = ["--url", "--limit", "--deep", "--output", "--proxy"];
 
 function parseArgs(argv: string[]): {
   url?: string;
   limit?: number;
   deep: boolean;
   output?: string;
+  proxy?: string;
 } {
-  const out: { url?: string; limit?: number; deep: boolean; output?: string } = { deep: false };
+  const out: { url?: string; limit?: number; deep: boolean; output?: string; proxy?: string } = { deep: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--url") {
@@ -27,6 +28,8 @@ function parseArgs(argv: string[]): {
       out.deep = true;
     } else if (arg === "--output") {
       out.output = argv[++i];
+    } else if (arg === "--proxy") {
+      out.proxy = argv[++i];
     }
   }
   return out;
@@ -46,6 +49,8 @@ function printUsage(): void {
   console.log("  --limit <n>       Limite de anúncios (default: " + DEFAULT_LIMIT + ")");
   console.log("  --deep            Coleta completa (listagem + detalhes)");
   console.log("  --output <path>   Arquivo de saída (default: " + DEFAULT_OUTPUT + ")");
+  console.log("  --proxy <url>     Proxy SOCKS5 (ex: socks5h://user:pass@host:port)");
+  console.log("                    Default via env PROXY_URL ou SOCKS5_PROXY");
   console.log("");
   console.log("Sem flags em TTY interativo: abre o menu.");
 }
@@ -53,6 +58,10 @@ function printUsage(): void {
 async function runHeadless(
   args: ReturnType<typeof parseArgs>,
 ): Promise<void> {
+  // Resolução do proxy: flag --proxy tem prioridade; senão, env PROXY_URL/SOCKS5_PROXY.
+  const proxyUrl =
+    args.proxy ?? process.env.PROXY_URL ?? process.env.SOCKS5_PROXY;
+
   const config: PipelineConfig = {
     urlInicial: args.url ?? DEFAULT_URL,
     meta: args.limit ?? DEFAULT_LIMIT,
@@ -60,6 +69,7 @@ async function runHeadless(
     delayMinMs: BALANCED[0],
     delayMaxMs: BALANCED[1],
     caminhoExportacao: args.output ?? DEFAULT_OUTPUT,
+    proxyUrl,
     onProgress: (e: PipelineProgressEvent) => {
       if (e.fase === "listagem") {
         console.log(`[LISTAGEM ${e.atual}/${e.total}] ${e.mensagem}`);

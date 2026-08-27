@@ -2,6 +2,11 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { buildPageUrl } from "./url.js";
 import { parseResultadoBuscaOLX } from "./parser.js";
+import {
+  criarClienteHttp,
+  parseProxyUrl,
+  traduzirErroProxy,
+} from "./client.js";
 import type { AnuncioItem } from "./types.js";
 
 export interface CrawlerConfig {
@@ -10,6 +15,8 @@ export interface CrawlerConfig {
   delayMinMs?: number;
   delayMaxMs?: number;
   caminhoExportacao?: string;
+  /** URL do proxy SOCKS5 rotativo com autenticação. Ex: socks5h://user:pass@host:port. Omitir = modo direto (sem proxy). Senha é mascarada nos logs. */
+  proxyUrl?: string;
   onProgress?: ProgressCallback;
 }
 
@@ -54,6 +61,20 @@ export async function coletarAnuncios(config: CrawlerConfig): Promise<CrawlerRes
   let duplicatas = 0;
   let paginasPercorridas = 0;
 
+  // Cliente HTTP centralizado (factory). Aplica proxy SOCKS5 nativamente quando
+  // config.proxyUrl está definido; se omitido, cria cliente direto (retrocompat).
+  const session = await criarClienteHttp({
+    proxyUrl: config.proxyUrl,
+    timeoutMs: 30000,
+    browser: "chrome-124",
+  });
+
+  if (config.proxyUrl) {
+    console.log(
+      `[Crawler] Proxy ativo: ${parseProxyUrl(config.proxyUrl)?.masked}`,
+    );
+  }
+
   while (true) {
     const url = buildPageUrl(config.urlInicial, pagina);
 
@@ -61,9 +82,7 @@ export async function coletarAnuncios(config: CrawlerConfig): Promise<CrawlerRes
     let anunciosPagina: AnuncioItem[] = [];
 
     try {
-      process.env.LIBCURL_IMPERSONATE_PATH ||= "D:\\dev\\lightScrap\\.libcurl\\lib\\libcurl-impersonate.dll";
-      const { get } = await import("impers");
-      const r = await get(url, {
+      const r = await session.get(url, {
         impersonate: "chrome124",
         headers: {
           "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
@@ -74,8 +93,7 @@ export async function coletarAnuncios(config: CrawlerConfig): Promise<CrawlerRes
           "sec-fetch-site": "none",
           "sec-fetch-user": "?1",
           "upgrade-insecure-requests": "1"
-        },
-        timeout: 30000
+        }
       });
 
       if (r.statusCode !== 200) {
@@ -87,7 +105,10 @@ export async function coletarAnuncios(config: CrawlerConfig): Promise<CrawlerRes
       totalPaginas = res.totalPaginas;
       anunciosPagina = res.anuncios;
     } catch (err) {
-      console.error(`[Página ${pagina}] erro de rede/WAF:`, err instanceof Error ? err.message : err);
+      console.error(
+        `[Página ${pagina}] erro de rede/WAF:`,
+        traduzirErroProxy(err, config.proxyUrl),
+      );
       break;
     }
 

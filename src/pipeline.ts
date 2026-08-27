@@ -2,6 +2,11 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { coletarAnuncios } from "./crawler.js";
 import type { CrawlerProgressEvent } from "./crawler.js";
+import {
+  criarClienteHttp,
+  parseProxyUrl,
+  traduzirErroProxy,
+} from "./client.js";
 import { parsearPDP } from "./detail-parser.js";
 import { normalizarAnuncioUniversal } from "./normalizer.js";
 import type {
@@ -96,6 +101,7 @@ export async function executarScrapingCompleto(
     delayMinMs: config.delayMinMs,
     delayMaxMs: config.delayMaxMs,
     caminhoExportacao: config.caminhoExportacao,
+    proxyUrl: config.proxyUrl,
     onProgress: (e: CrawlerProgressEvent) => {
       config.onProgress?.({
         fase: "listagem",
@@ -118,17 +124,25 @@ export async function executarScrapingCompleto(
 
   // ---------- FASE 2 — ENRIQUECIMENTO PDP ----------
   if (config.detalhado) {
-    // Mesmo binding nativo / impersonação do crawler (fallback DLL idêntico).
-    process.env.LIBCURL_IMPERSONATE_PATH ||=
-      "D:\\dev\\lightScrap\\.libcurl\\lib\\libcurl-impersonate.dll";
-    const { get } = await import("impers");
+    // Mesmo cliente centralizado do crawler (proxy SOCKS5 aplicado nativamente).
+    const session = await criarClienteHttp({
+      proxyUrl: config.proxyUrl,
+      timeoutMs: 30000,
+      browser: "chrome-124",
+    });
+
+    if (config.proxyUrl) {
+      console.log(
+        `[Pipeline] Proxy ativo (PDP): ${parseProxyUrl(config.proxyUrl)?.masked}`,
+      );
+    }
 
     for (let i = 0; i < anuncios.length; i++) {
       const anuncio = anuncios[i];
       const total = anuncios.length;
 
       try {
-        const r = await get(anuncio.url, {
+        const r = await session.get(anuncio.url, {
           impersonate: "chrome124",
           headers: {
             "Accept":
@@ -141,7 +155,6 @@ export async function executarScrapingCompleto(
             "sec-fetch-user": "?1",
             "upgrade-insecure-requests": "1",
           },
-          timeout: 30000,
         });
 
         if (r.statusCode !== 200) {
@@ -159,13 +172,12 @@ export async function executarScrapingCompleto(
         mergeDetalhe(anuncio, detalhe);
       } catch (err) {
         // Erro de rede/WAF por anúncio: preserva base e continua o loop.
+        const erroMsg = traduzirErroProxy(err, config.proxyUrl);
         config.onProgress?.({
           fase: "detalhes",
           atual: i + 1,
           total,
-          mensagem: `[Detalhes ${i + 1}/${total}] Erro: '${
-            err instanceof Error ? err.message : String(err)
-          }' — mantendo base: '${anuncio.titulo}'`,
+          mensagem: `[Detalhes ${i + 1}/${total}] Erro: '${erroMsg}' — mantendo base: '${anuncio.titulo}'`,
         });
       }
 
