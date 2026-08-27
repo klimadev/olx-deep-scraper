@@ -1,0 +1,19 @@
+{
+  "name": "lightscrap",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "poc": "tsx src/poc.ts",
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.7.0",
+    "impers": "^0.1.1",
+    "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3"
+  }
+}

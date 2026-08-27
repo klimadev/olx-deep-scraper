@@ -1,0 +1,15 @@
+# Dependências e builds
+node_modules/
+dist/
+data/
+.libcurl/
+
+# Logs
+*.log
+
+# Ambiente / segredos
+.env
+.env.*
+
+# Sistema (macOS)
+.DS_Store
